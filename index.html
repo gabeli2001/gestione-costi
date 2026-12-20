@@ -102,6 +102,7 @@
           <option value="na">Da ripartire</option>
           <option value="0">Con quota Hotel</option>
           <option value="1">Con quota Ristorante</option>
+          <option value="escl">Esclusi dal calcolo</option>
         </select>
       </div>
       <div class="scheda tabella-wrap" id="tabella-costi"></div>
@@ -129,8 +130,8 @@
         <input type="text" id="nome-centro-1" aria-label="Secondo centro di costo">
         <button id="pulsante-salva-centri">Rinomina</button>
       </div>
-      <p class="secondario" style="font-size:13px">Ordine di priorità: ripartizione del singolo costo, poi fornitore,
-        poi sottocategoria, poi categoria.</p>
+      <p class="secondario" style="font-size:13px">Ordine di priorità: regola del singolo costo, poi fornitore,
+        poi sottocategoria, poi categoria. Una regola può essere una ripartizione o un'esclusione dal calcolo.</p>
       <h2>Per fornitore o descrizione</h2>
       <div class="scheda tabella-wrap" id="regole-fornitori"></div>
       <h2>Per categoria</h2>
@@ -145,7 +146,9 @@
   <form method="dialog" id="modulo-ripartizione">
     <h3 id="finestra-titolo"></h3>
     <div id="finestra-dettagli" class="secondario" style="font-size:14px"></div>
-    <div class="cursore">
+    <label class="escludi"><input type="checkbox" id="escludi"> <span><strong>Escludi dal calcolo</strong><br>
+      <span class="secondario">Non conta nei totali e nei grafici, ma resta visibile nell'elenco Costi.</span></span></label>
+    <div class="cursore" id="blocco-pct">
       <input type="range" id="cursore-pct" min="0" max="100" step="1" aria-label="Percentuale">
       <span class="num" id="cursore-testo"></span>
       <label style="display:flex;gap:6px;align-items:center"><span id="etichetta-pct0"></span> %

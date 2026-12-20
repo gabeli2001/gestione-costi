@@ -129,14 +129,18 @@ function costruisciIndiceNomi() {
   S.indiceNomi = new Map();
   for (const [chiave, r] of Object.entries(S.regole.fornitori)) if (r.norm) S.indiceNomi.set(r.norm, chiave);
 }
+// Una regola è una ripartizione { pct: % del primo centro } oppure un'esclusione { escluso: true }.
+const ESCLUSO = "escluso";
+const valoreRegola = (r) => (r.escluso ? ESCLUSO : r.pct);
 function regolaPer(c) {
   const R = S.regole;
-  if (R.singoli[c.k]) return { pct: R.singoli[c.k].pct, fonte: "singolo", chiave: c.k };
-  for (const ch of c.chiaviForn) if (R.fornitori[ch]) return { pct: R.fornitori[ch].pct, fonte: "fornitore", chiave: ch };
+  const trovata = (r, fonte, chiave) => ({ pct: valoreRegola(r), escluso: !!r.escluso, fonte, chiave });
+  if (R.singoli[c.k]) return trovata(R.singoli[c.k], "singolo", c.k);
+  for (const ch of c.chiaviForn) if (R.fornitori[ch]) return trovata(R.fornitori[ch], "fornitore", ch);
   const perNome = c.norm && S.indiceNomi.get(c.norm);
-  if (perNome && R.fornitori[perNome]) return { pct: R.fornitori[perNome].pct, fonte: "fornitore", chiave: perNome };
-  if (c.sub && R.categorie["sub:" + c.sub.id]) return { pct: R.categorie["sub:" + c.sub.id].pct, fonte: "sub", chiave: "sub:" + c.sub.id };
-  if (c.cat && R.categorie["cat:" + c.cat.id]) return { pct: R.categorie["cat:" + c.cat.id].pct, fonte: "cat", chiave: "cat:" + c.cat.id };
+  if (perNome && R.fornitori[perNome]) return trovata(R.fornitori[perNome], "fornitore", perNome);
+  if (c.sub && R.categorie["sub:" + c.sub.id]) return trovata(R.categorie["sub:" + c.sub.id], "sub", "sub:" + c.sub.id);
+  if (c.cat && R.categorie["cat:" + c.cat.id]) return trovata(R.categorie["cat:" + c.cat.id], "cat", "cat:" + c.cat.id);
   return null;
 }
 
@@ -229,7 +233,10 @@ function ricalcola() {
   }
   for (const c of costi) {
     c.regola = regolaPer(c);
-    if (c.regola) {
+    c.escluso = !!c.regola?.escluso;
+    if (c.escluso) {
+      c.q0 = c.q1 = c.na = 0;
+    } else if (c.regola) {
       c.q0 = Math.round(c.importo * c.regola.pct) / 100;
       c.q1 = Math.round((c.importo - c.q0) * 100) / 100;
       c.na = 0;
@@ -247,9 +254,12 @@ function nelPeriodo(c) {
   if (mese && (c.data || "").slice(5, 7) !== mese) return false;
   return true;
 }
+/** Totali dei costi; quelli esclusi dal calcolo sono solo contati a parte. */
 function somma(costi) {
-  const t = { tot: 0, q0: 0, q1: 0, na: 0, n: costi.length, nNa: 0 };
+  const t = { tot: 0, q0: 0, q1: 0, na: 0, n: 0, nNa: 0, nEscl: 0, escl: 0 };
   for (const c of costi) {
+    if (c.escluso) { t.nEscl++; t.escl += c.importo; continue; }
+    t.n++;
     t.tot += c.importo; t.q0 += c.q0; t.q1 += c.q1; t.na += c.na;
     if (!c.regola) t.nNa++;
   }
@@ -269,10 +279,12 @@ function raggruppa(costi, chiave) {
 
 const centro = (i) => S.regole.centri[i];
 function barretta(pct) {
+  if (pct === ESCLUSO) return `<span class="barretta" aria-hidden="true"><i style="width:100%;background:repeating-linear-gradient(135deg,var(--series-na) 0 2px,transparent 2px 5px)"></i></span>`;
   if (pct == null) return `<span class="barretta" aria-hidden="true"><i style="width:100%;background:var(--series-na)"></i></span>`;
   return `<span class="barretta" aria-hidden="true">${pct > 0 ? `<i style="flex:${pct};background:var(--series-1)"></i>` : ""}${pct < 100 ? `<i style="flex:${100 - pct};background:var(--series-2)"></i>` : ""}</span>`;
 }
 function testoRipartizione(pct) {
+  if (pct === ESCLUSO) return "Escluso dal calcolo";
   if (pct == null) return "Da ripartire";
   if (pct === 100) return centro(0);
   if (pct === 0) return centro(1);
@@ -294,19 +306,20 @@ function disegna() {
 }
 
 function disegnaRiepilogo() {
-  const costi = S.costi.filter(nelPeriodo);
-  const t = somma(costi);
+  const nelPeriodoTutti = S.costi.filter(nelPeriodo);
+  const t = somma(nelPeriodoTutti);
+  const costi = nelPeriodoTutti.filter((c) => !c.escluso);
   const tessera = (etichetta, colore, valore, nota) => `<div class="tessera"><div class="etichetta">${colore ? `<span class="pallino" style="background:${colore}"></span>` : ""}${esc(etichetta)}</div><div class="valore">${euro.format(valore)}</div><div class="nota">${nota}</div></div>`;
   const perc = (v) => (t.tot ? Math.round((v / t.tot) * 100) : 0) + "% del totale";
   $("tessere").innerHTML =
-    tessera("Totale costi", "", t.tot, `${t.n} costi`) +
+    tessera("Totale costi", "", t.tot, `${t.n} costi` + (t.nEscl ? ` · <button class="link" data-vai="costi" data-esclusi="1">${t.nEscl} esclusi</button> (${euro.format(t.escl)})` : "")) +
     tessera(centro(0), "var(--series-1)", t.q0, perc(t.q0)) +
     tessera(centro(1), "var(--series-2)", t.q1, perc(t.q1)) +
     tessera("Da ripartire", "var(--series-na)", t.na, t.nNa ? `${t.nNa} costi · <button class="link" data-vai="daripartire">ripartisci</button>` : "tutto ripartito");
 
   // Grafico per mese: l'anno scelto (tutti i mesi) oppure tutto il periodo.
   const anno = $("filtro-anno").value;
-  const base = S.costi.filter((c) => c.data && (!anno || c.data.startsWith(anno)));
+  const base = S.costi.filter((c) => c.data && !c.escluso && (!anno || c.data.startsWith(anno)));
   let chiavi;
   if (anno) chiavi = MESI.map((_, i) => `${anno}-${String(i + 1).padStart(2, "0")}`);
   else {
@@ -421,8 +434,9 @@ function disegnaCosti() {
     if (!nelPeriodo(c)) return false;
     if (fonte && c.fonte !== fonte) return false;
     if (cen === "na" && c.regola) return false;
-    if (cen === "0" && !(c.regola && c.regola.pct > 0)) return false;
-    if (cen === "1" && !(c.regola && c.regola.pct < 100)) return false;
+    if (cen === "escl" && !c.escluso) return false;
+    if (cen === "0" && !(c.regola && !c.escluso && c.regola.pct > 0)) return false;
+    if (cen === "1" && !(c.regola && !c.escluso && c.regola.pct < 100)) return false;
     if (q) {
       const testo = normNome([c.nome, c.desc, c.cat?.nome, c.sub?.nome, c.orig.num].join(" "));
       if (!q.split(" ").every((p) => testo.includes(p))) return false;
@@ -431,7 +445,7 @@ function disegnaCosti() {
   });
   const t = somma(costi);
   const righe = costi.slice(0, S.limiteRighe);
-  $("tabella-costi").innerHTML = costi.length ? `<table><thead><tr><th>Data</th><th>Fornitore / descrizione</th><th class="nascondi-mobile">Categoria</th><th class="num">Importo</th><th>Ripartizione</th></tr></thead><tbody>${righe.map((c) => `<tr class="cliccabile" data-k="${esc(c.k)}"><td style="white-space:nowrap">${dataBreve(c.data)}</td><td>${esc(c.nome)}<div class="sotto">${c.fonte === "f" ? "📄 " : "🏦 "}${esc(c.desc)}</div></td><td class="nascondi-mobile">${esc(c.cat?.nome || "–")}${c.sub ? `<div class="sotto">${esc(c.sub.nome)}</div>` : ""}</td><td class="num">${euro.format(c.importo)}</td><td>${cellaRipartizione(c.regola)}</td></tr>`).join("")}</tbody><tfoot><tr><td colspan="2">${costi.length} costi</td><td class="nascondi-mobile"></td><td class="num">${euro.format(t.tot)}</td><td></td></tr></tfoot></table>` +
+  $("tabella-costi").innerHTML = costi.length ? `<table><thead><tr><th>Data</th><th>Fornitore / descrizione</th><th class="nascondi-mobile">Categoria</th><th class="num">Importo</th><th>Ripartizione</th></tr></thead><tbody>${righe.map((c) => `<tr class="cliccabile${c.escluso ? " escluso" : ""}" data-k="${esc(c.k)}"><td style="white-space:nowrap">${dataBreve(c.data)}</td><td>${esc(c.nome)}<div class="sotto">${c.fonte === "f" ? "📄 " : "🏦 "}${esc(c.desc)}</div></td><td class="nascondi-mobile">${esc(c.cat?.nome || "–")}${c.sub ? `<div class="sotto">${esc(c.sub.nome)}</div>` : ""}</td><td class="num">${euro.format(c.importo)}</td><td>${cellaRipartizione(c.regola)}</td></tr>`).join("")}</tbody><tfoot><tr><td colspan="2">${t.n} costi${t.nEscl ? ` <span class="secondario" style="font-weight:400">(+ ${t.nEscl} esclusi, ${euro.format(t.escl)}, non sommati)</span>` : ""}</td><td class="nascondi-mobile"></td><td class="num">${euro.format(t.tot)}</td><td></td></tr></tfoot></table>` +
     (costi.length > righe.length ? `<p><button id="pulsante-altri">Mostra altri ${Math.min(200, costi.length - righe.length)}</button></p>` : "")
     : `<p class="secondario">Nessun costo trovato.</p>`;
   const altri = $("pulsante-altri");
@@ -451,7 +465,7 @@ function disegnaDaRipartire() {
   el.innerHTML = gruppi.map((g, i) => {
     const ambito = ambitoGruppo(per, g);
     const azioni = ambito
-      ? `<button class="piccolo" data-g="${i}" data-pct="100">${esc(centro(0))}</button><button class="piccolo" data-g="${i}" data-pct="0">${esc(centro(1))}</button><button class="piccolo" data-g="${i}" data-pct="50">50/50</button><button class="piccolo" data-g="${i}" data-pct="">Altro…</button>`
+      ? `<button class="piccolo" data-g="${i}" data-pct="100">${esc(centro(0))}</button><button class="piccolo" data-g="${i}" data-pct="0">${esc(centro(1))}</button><button class="piccolo" data-g="${i}" data-pct="50">50/50</button><button class="piccolo" data-g="${i}" data-pct="${ESCLUSO}" title="Non conteggiare questi costi (restano visibili in Costi)">Escludi</button><button class="piccolo" data-g="${i}" data-pct="">Altro…</button>`
       : `<button class="piccolo" data-vai="costi" data-cerca="${esc(g.costi[0].nome)}">Ripartisci uno per uno</button>`;
     return `<div class="gruppo"><div><strong>${esc(g.nome)}</strong><div class="secondario" style="font-size:13px">${g.n} costi · ${euro.format(g.tot)}</div></div><div class="azioni">${azioni}</div></div>`;
   }).join("");
@@ -461,7 +475,7 @@ function disegnaDaRipartire() {
     const g = gruppi[+b.dataset.g];
     const ambito = ambitoGruppo(per, g);
     if (b.dataset.pct === "") apriEditor(g.costi[0], ambito.tipo);
-    else applicaRegola(ambito, +b.dataset.pct, g.costi[0]);
+    else applicaRegola(ambito, b.dataset.pct === ESCLUSO ? ESCLUSO : +b.dataset.pct, g.costi[0]);
   };
 }
 function nomeGruppoFornitore(c) {
@@ -484,13 +498,13 @@ function disegnaRegole() {
   const tabella = (voci, vuoto) => voci.length
     ? `<table><thead><tr><th>Nome</th><th>Ripartizione</th><th class="num">Costi</th><th></th></tr></thead><tbody>${voci.map((v) => `<tr><td>${esc(v.nome)}</td><td><span class="ripart">${barretta(v.pct)}<span>${esc(testoRipartizione(v.pct))}</span></span></td><td class="num">${v.n}</td><td class="num"><button class="piccolo" data-modifica="${esc(v.tipo)}|${esc(v.chiave)}">Modifica</button> <button class="piccolo" data-elimina="${esc(v.tipo)}|${esc(v.chiave)}">Elimina</button></td></tr>`).join("")}</tbody></table>`
     : `<p class="secondario">${vuoto}</p>`;
-  const forn = Object.entries(R.fornitori).map(([chiave, r]) => ({ tipo: "fornitore", chiave, nome: r.nome, pct: r.pct,
+  const forn = Object.entries(R.fornitori).map(([chiave, r]) => ({ tipo: "fornitore", chiave, nome: r.nome, pct: valoreRegola(r),
     n: contaCosti((c) => c.regola && c.regola.chiave === chiave) })).sort((a, b) => a.nome.localeCompare(b.nome));
-  const cat = Object.entries(R.categorie).map(([chiave, r]) => ({ tipo: chiave.startsWith("sub:") ? "sub" : "cat", chiave, nome: r.nome, pct: r.pct,
+  const cat = Object.entries(R.categorie).map(([chiave, r]) => ({ tipo: chiave.startsWith("sub:") ? "sub" : "cat", chiave, nome: r.nome, pct: valoreRegola(r),
     n: contaCosti((c) => c.regola && c.regola.chiave === chiave) })).sort((a, b) => a.nome.localeCompare(b.nome));
   const sing = Object.entries(R.singoli).map(([chiave, r]) => {
     const c = S.costi.find((x) => x.k === chiave);
-    return { tipo: "singolo", chiave, nome: c ? `${dataBreve(c.data)} ${c.nome} · ${euro.format(c.importo)}` : `${r.nome || ""} (${chiave.startsWith("m:") ? "movimento poi collegato a una fattura: ora conta la fattura" : "costo non più presente"})`, pct: r.pct, n: c ? 1 : 0 };
+    return { tipo: "singolo", chiave, nome: c ? `${dataBreve(c.data)} ${c.nome} · ${euro.format(c.importo)}` : `${r.nome || ""} (${chiave.startsWith("m:") ? "movimento poi collegato a una fattura: ora conta la fattura" : "costo non più presente"})`, pct: valoreRegola(r), n: c ? 1 : 0 };
   });
   $("regole-fornitori").innerHTML = tabella(forn, "Nessuna regola per fornitore.");
   $("regole-categorie").innerHTML = tabella(cat, "Nessuna regola per categoria.");
@@ -527,9 +541,9 @@ function regolaEsistente(tipo, c) {
 function applicaRegola({ tipo }, pct, c) {
   const [gruppo, chiave] = chiaveRegola(tipo, c);
   const nome = tipo === "fornitore" ? (c.chiaviForn[0]?.startsWith("desc:") && !c.norm ? "Descrizione: " + c.desc : c.nome) : tipo === "sub" ? `${c.cat?.nome || ""} › ${c.sub.nome}` : tipo === "cat" ? c.cat.nome : `${c.data} ${c.nome}`;
-  const voce = { pct, nome };
+  const voce = pct === ESCLUSO ? { escluso: true, nome } : { pct, nome };
   if (tipo === "fornitore" && c.norm) voce.norm = c.norm;
-  modificaRegole((R) => { R[gruppo][chiave] = Object.assign({}, R[gruppo][chiave], voce, { pct }); });
+  modificaRegole((R) => { R[gruppo][chiave] = voce; });
 }
 function apriEditor(c, tipoPredefinito) {
   const ambiti = ambitiDisponibili(c);
@@ -551,10 +565,16 @@ function impostaPct(p) {
   $("cursore-testo").textContent = `${centro(0)} ${p}% · ${centro(1)} ${100 - p}%`;
   $("cursore-pct").style.background = "";
 }
+function impostaEscluso(si) {
+  $("escludi").checked = si;
+  for (const id of ["blocco-pct", "rapidi"]) $(id).classList.toggle("nascosto", si);
+}
 function aggiornaAmbitoEditor() {
   const tipo = document.querySelector('input[name="ambito"]:checked')?.value || "singolo";
   const esistente = regolaEsistente(tipo, editor.c);
-  impostaPct(esistente ? esistente.pct : editor.c.regola ? editor.c.regola.pct : 50);
+  const pctNoto = [esistente?.pct, editor.c.regola?.pct].find((x) => typeof x === "number");
+  impostaPct(pctNoto ?? 50);
+  impostaEscluso(esistente ? !!esistente.escluso : editor.c.escluso);
   $("pulsante-rimuovi").classList.toggle("nascosto", !esistente);
   const n = tipo === "singolo" ? 1 : S.costi.filter((x) => {
     if (tipo === "fornitore") return x.chiaviForn.some((k) => editor.c.chiaviForn.includes(k)) || (x.norm && x.norm === editor.c.norm);
@@ -673,6 +693,11 @@ function collegaEventi() {
   document.body.addEventListener("click", (ev) => {
     const v = ev.target.closest("[data-vai]");
     if (!v) return;
+    if (v.dataset.esclusi) {
+      $("cerca").value = "";
+      $("filtro-fonte").value = "";
+      $("filtro-centro").value = "escl";
+    }
     if (v.dataset.cerca !== undefined) {
       $("cerca").value = v.dataset.cerca;
       $("filtro-anno").value = "";
@@ -710,7 +735,7 @@ function collegaEventi() {
     if (c) apriEditor(c, tipo);
     else {
       const p = prompt(`Percentuale per ${centro(0)} (0-100):`, S.regole[gruppo][chiave].pct);
-      if (p !== null && p !== "") modificaRegole((R) => { R[gruppo][chiave].pct = Math.max(0, Math.min(100, Math.round(+p || 0))); });
+      if (p !== null && p !== "") modificaRegole((R) => { delete R[gruppo][chiave].escluso; R[gruppo][chiave].pct = Math.max(0, Math.min(100, Math.round(+p || 0))); });
     }
   };
   $("pulsante-salva-centri").onclick = () => {
@@ -723,6 +748,7 @@ function collegaEventi() {
   $("pct0").oninput = (ev) => impostaPct(ev.target.value);
   $("rapidi").onclick = (ev) => { const b = ev.target.closest("button[data-pct]"); if (b) impostaPct(b.dataset.pct); };
   $("ambito").onchange = aggiornaAmbitoEditor;
+  $("escludi").onchange = (ev) => impostaEscluso(ev.target.checked);
   $("pulsante-rimuovi").onclick = () => {
     const tipo = document.querySelector('input[name="ambito"]:checked').value;
     const [gruppo, chiave] = chiaveRegola(tipo, editor.c);
@@ -732,7 +758,7 @@ function collegaEventi() {
   $("finestra").onclose = () => {
     if ($("finestra").returnValue === "ok" && editor) {
       const tipo = document.querySelector('input[name="ambito"]:checked').value;
-      applicaRegola({ tipo }, +$("pct0").value, editor.c);
+      applicaRegola({ tipo }, $("escludi").checked ? ESCLUSO : +$("pct0").value, editor.c);
     }
     $("finestra").returnValue = "";
     editor = null;
