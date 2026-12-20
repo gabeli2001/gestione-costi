@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gestione costi</title>
+<meta name="theme-color" content="#257de0">
+<meta name="robots" content="noindex, nofollow">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- 1. Collegamento a GitHub (solo la prima volta su ogni dispositivo) -->
+<form id="schermata-github" class="accesso nascosto" autocomplete="off">
+  <h1>Gestione costi</h1>
+  <p class="secondario">Primo avvio su questo dispositivo: collega la pagina al repository GitHub dove la
+    sincronizzazione salva i dati. Istruzioni in <code>GestioneCosti/README.md</code>.</p>
+  <label for="campo-repo">Repository</label>
+  <input id="campo-repo" type="text" required placeholder="utente/repository">
+  <label for="campo-token">Token GitHub (fine-grained)</label>
+  <input id="campo-token" type="password" required placeholder="github_pat_…">
+  <p id="errore-github" class="errore"></p>
+  <div class="riga"><button class="primario" type="submit">Continua</button></div>
+</form>
+
+<!-- 2. Password dei dati -->
+<form id="schermata-password" class="accesso nascosto">
+  <h1>Gestione costi</h1>
+  <p class="secondario">Inserisci la password dei dati (il segreto <code>COSTI_PASSWORD</code>).</p>
+  <input type="text" name="username" autocomplete="username" value="gestione-costi" hidden>
+  <label for="campo-password">Password</label>
+  <input id="campo-password" type="password" required autocomplete="current-password">
+  <div class="riga"><input id="campo-ricorda" type="checkbox"><label for="campo-ricorda" style="margin:0;font-weight:400">Ricorda su questo dispositivo</label></div>
+  <p id="errore-password" class="errore"></p>
+  <div class="riga">
+    <button class="primario" type="submit" id="pulsante-entra">Apri</button>
+    <button type="button" class="link" id="pulsante-cambia-github">Cambia repository o token</button>
+  </div>
+</form>
+
+<!-- 3. Applicazione -->
+<div id="app" class="nascosto">
+  <header>
+    <div class="testata">
+      <h1>Gestione costi</h1>
+      <div class="filtri">
+        <label>Anno <select id="filtro-anno"></select></label>
+        <label>Mese <select id="filtro-mese"></select></label>
+        <label title="Per le fatture: imponibile oppure totale con IVA. I movimenti di conto sono sempre al totale.">
+          <select id="filtro-iva">
+            <option value="netto">Fatture senza IVA</option>
+            <option value="lordo">Fatture con IVA</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <div class="testata">
+      <nav class="schede" role="tablist">
+        <button role="tab" data-vista="riepilogo" aria-selected="true">Riepilogo</button>
+        <button role="tab" data-vista="costi" aria-selected="false">Costi</button>
+        <button role="tab" data-vista="daripartire" aria-selected="false">Da ripartire <span id="conta-da-ripartire" class="distintivo">0</span></button>
+        <button role="tab" data-vista="regole" aria-selected="false">Regole</button>
+      </nav>
+      <div class="filtri">
+        <span id="stato-salvataggio" class="stato-salvataggio secondario"></span>
+        <span id="stato-dati" class="secondario nascondi-mobile" style="font-size:13px"></span>
+        <button class="piccolo" id="pulsante-aggiorna" title="Scarica subito i dati nuovi da Sibill">Aggiorna da Sibill</button>
+        <button class="piccolo" id="pulsante-esci">Esci</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="vista" id="vista-riepilogo">
+      <div class="tessere" id="tessere"></div>
+      <h2>Costi per mese</h2>
+      <div class="scheda">
+        <div class="legenda" id="legenda"></div>
+        <div class="grafico" id="grafico"></div>
+        <p style="margin:8px 0 0"><button class="link" id="pulsante-tabella-mesi">Mostra tabella</button></p>
+        <div class="tabella-wrap nascosto" id="tabella-mesi"></div>
+      </div>
+      <h2>Per categoria</h2>
+      <div class="scheda tabella-wrap" id="tabella-categorie"></div>
+      <h2>Fornitori principali</h2>
+      <div class="scheda tabella-wrap" id="tabella-fornitori"></div>
+    </section>
+
+    <section class="vista nascosto" id="vista-costi">
+      <div class="strumenti">
+        <input type="search" id="cerca" placeholder="Cerca fornitore, descrizione, numero, categoria…">
+        <select id="filtro-fonte">
+          <option value="">Fatture e movimenti</option>
+          <option value="f">Solo fatture</option>
+          <option value="m">Solo movimenti di conto</option>
+        </select>
+        <select id="filtro-centro">
+          <option value="">Tutte le ripartizioni</option>
+          <option value="na">Da ripartire</option>
+          <option value="0">Con quota Hotel</option>
+          <option value="1">Con quota Ristorante</option>
+        </select>
+      </div>
+      <div class="scheda tabella-wrap" id="tabella-costi"></div>
+    </section>
+
+    <section class="vista nascosto" id="vista-daripartire">
+      <div class="avviso">Imposta la ripartizione una volta sola per fornitore o per categoria: vale per tutti i costi
+        presenti e per quelli che arriveranno.</div>
+      <div class="strumenti">
+        <label>Raggruppa per
+          <select id="raggruppa">
+            <option value="fornitore">Fornitore</option>
+            <option value="categoria">Categoria</option>
+          </select>
+        </label>
+        <span class="secondario" style="font-size:13px">Considera tutti i periodi, non solo quello scelto in alto.</span>
+      </div>
+      <div class="scheda" id="elenco-da-ripartire"></div>
+    </section>
+
+    <section class="vista nascosto" id="vista-regole">
+      <h2 style="margin-top:0">Centri di costo</h2>
+      <div class="scheda strumenti">
+        <input type="text" id="nome-centro-0" aria-label="Primo centro di costo">
+        <input type="text" id="nome-centro-1" aria-label="Secondo centro di costo">
+        <button id="pulsante-salva-centri">Rinomina</button>
+      </div>
+      <p class="secondario" style="font-size:13px">Ordine di priorità: ripartizione del singolo costo, poi fornitore,
+        poi sottocategoria, poi categoria.</p>
+      <h2>Per fornitore o descrizione</h2>
+      <div class="scheda tabella-wrap" id="regole-fornitori"></div>
+      <h2>Per categoria</h2>
+      <div class="scheda tabella-wrap" id="regole-categorie"></div>
+      <h2>Singoli costi</h2>
+      <div class="scheda tabella-wrap" id="regole-singoli"></div>
+    </section>
+  </main>
+</div>
+
+<dialog id="finestra">
+  <form method="dialog" id="modulo-ripartizione">
+    <h3 id="finestra-titolo"></h3>
+    <div id="finestra-dettagli" class="secondario" style="font-size:14px"></div>
+    <div class="cursore">
+      <input type="range" id="cursore-pct" min="0" max="100" step="1" aria-label="Percentuale">
+      <span class="num" id="cursore-testo"></span>
+      <label style="display:flex;gap:6px;align-items:center"><span id="etichetta-pct0"></span> %
+        <input type="number" id="pct0" min="0" max="100" step="1"></label>
+      <span></span>
+    </div>
+    <div class="rapidi" id="rapidi"></div>
+    <div class="ambito" id="ambito"></div>
+    <p id="finestra-avviso" class="secondario" style="font-size:13px"></p>
+    <div class="piede">
+      <button type="button" id="pulsante-rimuovi" class="link">Rimuovi questa regola</button>
+      <div>
+        <button value="annulla" formnovalidate>Annulla</button>
+        <button value="ok" class="primario" id="pulsante-conferma">Salva</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
