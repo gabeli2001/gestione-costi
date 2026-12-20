@@ -34,6 +34,7 @@ const S = {
   indiceNomi: new Map(),
   vista: "riepilogo",
   limiteRighe: 200,
+  apertiDaRipartire: new Set(),  // gruppi di "Da ripartire" con il dettaglio aperto
 };
 
 /* ---------- Cifratura (compatibile con sync/cifratura.py) ---------- */
@@ -479,16 +480,33 @@ function disegnaDaRipartire() {
     const azioni = ambito
       ? `<button class="piccolo" data-g="${i}" data-pct="100">${esc(centro(0))}</button><button class="piccolo" data-g="${i}" data-pct="0">${esc(centro(1))}</button><button class="piccolo" data-g="${i}" data-pct="50">50/50</button><button class="piccolo" data-g="${i}" data-pct="${ESCLUSO}" title="Non conteggiare questi costi (restano visibili in Costi)">Escludi</button><button class="piccolo" data-g="${i}" data-pct="">Altro…</button>`
       : `<button class="piccolo" data-vai="costi" data-cerca="${esc(g.costi[0].nome)}">Ripartisci uno per uno</button>`;
-    return `<div class="gruppo"><div><strong>${esc(g.nome)}</strong><div class="secondario" style="font-size:13px">${g.n} costi · ${euro.format(g.tot)}</div></div><div class="azioni">${azioni}</div></div>`;
+    const aperto = S.apertiDaRipartire.has(per + "|" + g.k);
+    return `<div class="gruppo"><div><strong>${esc(g.nome)}</strong><div class="secondario" style="font-size:13px">${g.n} costi · ${euro.format(g.tot)} · <button class="link" data-dettaglio="${i}" aria-expanded="${aperto}">${aperto ? "Nascondi dettaglio" : "Mostra dettaglio"}</button></div></div><div class="azioni">${azioni}</div>${aperto ? dettaglioGruppo(g, per) : ""}</div>`;
   }).join("");
   el.onclick = (ev) => {
+    const d = ev.target.closest("button[data-dettaglio]");
+    if (d) {
+      const chiave = per + "|" + gruppi[+d.dataset.dettaglio].k;
+      if (!S.apertiDaRipartire.delete(chiave)) S.apertiDaRipartire.add(chiave);
+      disegnaDaRipartire();
+      return;
+    }
+    const riga = ev.target.closest("tr[data-k]");
+    if (riga) { apriEditor(S.costi.find((c) => c.k === riga.dataset.k)); return; }
     const b = ev.target.closest("button[data-g]");
     if (!b) return;
     const g = gruppi[+b.dataset.g];
     const ambito = ambitoGruppo(per, g);
-    if (b.dataset.pct === "") apriEditor(g.costi[0], ambito.tipo);
+    if (b.dataset.pct === "") apriEditor(g.costi[0], ambito.tipo, g);
     else applicaRegola(ambito, b.dataset.pct === ESCLUSO ? ESCLUSO : +b.dataset.pct, g.costi[0]);
   };
+}
+/** Elenco dei costi di un gruppo di "Da ripartire": ogni riga si può ripartire da sola. */
+function dettaglioGruppo(g, per) {
+  const MAX = 100;
+  const righe = g.costi.slice(0, MAX).map((c) => `<tr class="cliccabile" data-k="${esc(c.k)}"><td style="white-space:nowrap">${dataBreve(c.data)}</td><td>${per === "categoria" ? esc(c.nome) + "<div class=\"sotto\">" : "<div>"}${({ f: "📄 ", s: "📅 ", m: "🏦 " })[c.fonte]}${esc(c.desc)}</div></td><td class="nascondi-mobile">${per === "categoria" ? "" : esc(c.cat?.nome || "–")}</td><td class="num">${euro.format(c.importo)}</td></tr>`).join("");
+  return `<div class="dettaglio tabella-wrap"><table><tbody>${righe}</tbody></table>` +
+    `<p class="secondario" style="font-size:13px;margin:6px 0 0">${g.costi.length > MAX ? `Primi ${MAX} di ${g.costi.length}. ` : ""}Tocca una riga per ripartire solo quel costo.</p></div>`;
 }
 function nomeGruppoFornitore(c) {
   if (!c.chiaviForn.length) return `${c.nome} (senza fornitore)`;
@@ -557,13 +575,23 @@ function applicaRegola({ tipo }, pct, c) {
   if (tipo === "fornitore" && c.norm) voce.norm = c.norm;
   modificaRegole((R) => { R[gruppo][chiave] = voce; });
 }
-function apriEditor(c, tipoPredefinito) {
-  const ambiti = ambitiDisponibili(c);
+/** Finestra di ripartizione per un costo, oppure per un gruppo intero di "Da ripartire" (gruppo). */
+function apriEditor(c, tipoPredefinito, gruppo) {
+  // Per un gruppo non ha senso "Solo questo costo": riguarderebbe uno solo dei costi del gruppo.
+  const ambiti = ambitiDisponibili(c).filter((a) => !gruppo || a.tipo !== "singolo");
   const tipo = tipoPredefinito || c.regola?.fonte || (c.chiaviForn.length ? "fornitore" : c.cat ? "cat" : "singolo");
   editor = { c, ambiti };
-  $("finestra-titolo").textContent = c.nome;
-  $("finestra-dettagli").innerHTML = `${dataBreve(c.data)} · ${esc(c.desc || "")} · <strong>${euro.format(c.importo)}</strong>` +
-    (c.cat ? `<br>Categoria Sibill: ${esc(c.cat.nome)}${c.sub ? " › " + esc(c.sub.nome) : ""}` : "<br>Senza categoria su Sibill");
+  if (gruppo) {
+    const date = gruppo.costi.map((x) => x.data).filter(Boolean).sort();
+    $("finestra-titolo").textContent = gruppo.nome;
+    $("finestra-dettagli").innerHTML = `<strong>${gruppo.n} costi da ripartire · ${euro.format(gruppo.tot)}</strong>` +
+      (date.length ? `<br>Dal ${dataBreve(date[0])} al ${dataBreve(date[date.length - 1])}` : "") +
+      `<br>Per vederli uno per uno usa "Mostra dettaglio" nell'elenco.`;
+  } else {
+    $("finestra-titolo").textContent = c.nome;
+    $("finestra-dettagli").innerHTML = `${dataBreve(c.data)} · ${esc(c.desc || "")} · <strong>${euro.format(c.importo)}</strong>` +
+      (c.cat ? `<br>Categoria Sibill: ${esc(c.cat.nome)}${c.sub ? " › " + esc(c.sub.nome) : ""}` : "<br>Senza categoria su Sibill");
+  }
   $("ambito").innerHTML = `<strong style="font-size:14px">Applica a</strong>` + ambiti.map((a) => `<label><input type="radio" name="ambito" value="${a.tipo}" ${a.tipo === tipo ? "checked" : ""}><span>${a.etichetta}</span></label>`).join("");
   $("rapidi").innerHTML = [[100, centro(0) + " 100%"], [0, centro(1) + " 100%"], [50, "50 / 50"], [70, "70 / 30"], [30, "30 / 70"]]
     .map(([p, t]) => `<button type="button" class="piccolo" data-pct="${p}">${esc(t)}</button>`).join("");

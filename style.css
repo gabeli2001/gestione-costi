@@ -130,6 +130,9 @@ tfoot td { font-weight: 650; border-bottom: 0; }
 .gruppo { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center;
   padding: 10px 0; border-bottom: 1px solid var(--line); }
 .gruppo:last-child { border-bottom: 0; }
+.gruppo .dettaglio { flex-basis: 100%; margin-top: 4px; padding: 4px 10px 8px; border-left: 3px solid var(--line); }
+.gruppo .dettaglio table { font-size: 13px; }
+.gruppo .dettaglio td { padding: 5px 6px; }
 .gruppo .azioni { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* Finestra di modifica */
