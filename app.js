@@ -221,13 +221,25 @@ function ricalcola() {
       chiaviForn: [f.forn.piva ? "piva:" + f.forn.piva.toUpperCase() : null, norm ? "nome:" + norm : null].filter(Boolean),
     });
   }
+  // Scadenze dei documenti "altro": come le fatture; senza controparte le raggruppa la descrizione.
+  for (const x of S.dati.scadenze || []) {
+    const norm = normNome(x.nome);
+    const descNorm = normNome(x.desc).replace(/\b\d+\b/g, " ").replace(/\s+/g, " ").trim();
+    costi.push({
+      k: "s:" + x.id, fonte: "s", data: x.data, nome: x.nome || x.desc || "Scadenza", norm,
+      desc: `Scadenza${x.nome && x.desc ? " · " + x.desc : ""}${x.pagata ? "" : " · da pagare"}`,
+      cat: x.cat, sub: x.sub, importo: x.importo, orig: x, testoDesc: x.desc,
+      chiaviForn: [x.piva ? "piva:" + x.piva.toUpperCase() : null, norm ? "nome:" + norm : null,
+        !norm && descNorm ? "desc:" + descNorm : null].filter(Boolean),
+    });
+  }
   for (const m of S.dati.movimenti) {
     const norm = normNome(m.contro);
     // Senza controparte (es. commissioni bancarie) il "fornitore" è la descrizione, senza i numeri.
     const descNorm = normNome(m.desc).replace(/\b\d+\b/g, " ").replace(/\s+/g, " ").trim();
     costi.push({
       k: "m:" + m.id, fonte: "m", data: m.data, nome: m.contro || m.desc || "Movimento", norm,
-      desc: m.desc, cat: m.cat, sub: m.sub, importo: m.importo, orig: m,
+      desc: m.desc, cat: m.cat, sub: m.sub, importo: m.importo, orig: m, testoDesc: m.desc,
       chiaviForn: norm ? ["nome:" + norm] : descNorm ? ["desc:" + descNorm] : [],
     });
   }
@@ -445,7 +457,7 @@ function disegnaCosti() {
   });
   const t = somma(costi);
   const righe = costi.slice(0, S.limiteRighe);
-  $("tabella-costi").innerHTML = costi.length ? `<table><thead><tr><th>Data</th><th>Fornitore / descrizione</th><th class="nascondi-mobile">Categoria</th><th class="num">Importo</th><th>Ripartizione</th></tr></thead><tbody>${righe.map((c) => `<tr class="cliccabile${c.escluso ? " escluso" : ""}" data-k="${esc(c.k)}"><td style="white-space:nowrap">${dataBreve(c.data)}</td><td>${esc(c.nome)}<div class="sotto">${c.fonte === "f" ? "📄 " : "🏦 "}${esc(c.desc)}</div></td><td class="nascondi-mobile">${esc(c.cat?.nome || "–")}${c.sub ? `<div class="sotto">${esc(c.sub.nome)}</div>` : ""}</td><td class="num">${euro.format(c.importo)}</td><td>${cellaRipartizione(c.regola)}</td></tr>`).join("")}</tbody><tfoot><tr><td colspan="2">${t.n} costi${t.nEscl ? ` <span class="secondario" style="font-weight:400">(+ ${t.nEscl} esclusi, ${euro.format(t.escl)}, non sommati)</span>` : ""}</td><td class="nascondi-mobile"></td><td class="num">${euro.format(t.tot)}</td><td></td></tr></tfoot></table>` +
+  $("tabella-costi").innerHTML = costi.length ? `<table><thead><tr><th>Data</th><th>Fornitore / descrizione</th><th class="nascondi-mobile">Categoria</th><th class="num">Importo</th><th>Ripartizione</th></tr></thead><tbody>${righe.map((c) => `<tr class="cliccabile${c.escluso ? " escluso" : ""}" data-k="${esc(c.k)}"><td style="white-space:nowrap">${dataBreve(c.data)}</td><td>${esc(c.nome)}<div class="sotto">${({ f: "📄 ", s: "📅 ", m: "🏦 " })[c.fonte]}${esc(c.desc)}</div></td><td class="nascondi-mobile">${esc(c.cat?.nome || "–")}${c.sub ? `<div class="sotto">${esc(c.sub.nome)}</div>` : ""}</td><td class="num">${euro.format(c.importo)}</td><td>${cellaRipartizione(c.regola)}</td></tr>`).join("")}</tbody><tfoot><tr><td colspan="2">${t.n} costi${t.nEscl ? ` <span class="secondario" style="font-weight:400">(+ ${t.nEscl} esclusi, ${euro.format(t.escl)}, non sommati)</span>` : ""}</td><td class="nascondi-mobile"></td><td class="num">${euro.format(t.tot)}</td><td></td></tr></tfoot></table>` +
     (costi.length > righe.length ? `<p><button id="pulsante-altri">Mostra altri ${Math.min(200, costi.length - righe.length)}</button></p>` : "")
     : `<p class="secondario">Nessun costo trovato.</p>`;
   const altri = $("pulsante-altri");
@@ -480,7 +492,7 @@ function disegnaDaRipartire() {
 }
 function nomeGruppoFornitore(c) {
   if (!c.chiaviForn.length) return `${c.nome} (senza fornitore)`;
-  return c.chiaviForn[0].startsWith("desc:") ? `${c.desc} (movimenti senza controparte)` : c.nome;
+  return c.chiaviForn[0].startsWith("desc:") ? `${c.testoDesc} (${c.fonte === "s" ? "scadenze" : "movimenti"} senza controparte)` : c.nome;
 }
 function ambitoGruppo(per, g) {
   const c = g.costi[0];
@@ -517,7 +529,7 @@ let editor = null;
 function ambitiDisponibili(c) {
   const a = [{ tipo: "singolo", etichetta: "Solo questo costo" }];
   if (c.chiaviForn.length) a.push({ tipo: "fornitore", etichetta: c.chiaviForn[0].startsWith("desc:")
-    ? `Tutti i movimenti con descrizione <strong>${esc(c.desc)}</strong>, anche futuri`
+    ? `Tutti i ${c.fonte === "s" ? "costi" : "movimenti"} con descrizione <strong>${esc(c.testoDesc)}</strong>, anche futuri`
     : `Tutti i costi di <strong>${esc(c.nome)}</strong>, anche futuri` });
   if (c.sub) a.push({ tipo: "sub", etichetta: `Tutta la sottocategoria <strong>${esc(c.sub.nome)}</strong>, anche futuri` });
   if (c.cat) a.push({ tipo: "cat", etichetta: `Tutta la categoria <strong>${esc(c.cat.nome)}</strong>, anche futuri` });
@@ -540,7 +552,7 @@ function regolaEsistente(tipo, c) {
 }
 function applicaRegola({ tipo }, pct, c) {
   const [gruppo, chiave] = chiaveRegola(tipo, c);
-  const nome = tipo === "fornitore" ? (c.chiaviForn[0]?.startsWith("desc:") && !c.norm ? "Descrizione: " + c.desc : c.nome) : tipo === "sub" ? `${c.cat?.nome || ""} › ${c.sub.nome}` : tipo === "cat" ? c.cat.nome : `${c.data} ${c.nome}`;
+  const nome = tipo === "fornitore" ? (c.chiaviForn[0]?.startsWith("desc:") && !c.norm ? "Descrizione: " + c.testoDesc : c.nome) : tipo === "sub" ? `${c.cat?.nome || ""} › ${c.sub.nome}` : tipo === "cat" ? c.cat.nome : `${c.data} ${c.nome}`;
   const voce = pct === ESCLUSO ? { escluso: true, nome } : { pct, nome };
   if (tipo === "fornitore" && c.norm) voce.norm = c.norm;
   modificaRegole((R) => { R[gruppo][chiave] = voce; });
@@ -622,7 +634,7 @@ async function entra() {
   }
 }
 function preparaFiltri() {
-  const anni = [...new Set([...S.dati.fatture, ...S.dati.movimenti].map((x) => (x.data || "").slice(0, 4)).filter(Boolean))].sort().reverse();
+  const anni = [...new Set([...S.dati.fatture, ...(S.dati.scadenze || []), ...S.dati.movimenti].map((x) => (x.data || "").slice(0, 4)).filter(Boolean))].sort().reverse();
   const corrente = String(new Date().getFullYear());
   const scelto = $("filtro-anno").value || (anni.includes(corrente) ? corrente : anni[0] || "");
   $("filtro-anno").innerHTML = anni.map((a) => `<option>${a}</option>`).join("") + `<option value="">Tutti</option>`;
