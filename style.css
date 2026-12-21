@@ -162,3 +162,14 @@ tr.escluso td.num { text-decoration: line-through; }
 @media (forced-colors: active) {
   .barretta i, .pallino { forced-color-adjust: none; }
 }
+
+/* Da verificare: possibili doppioni */
+.verifica { flex-direction: column; align-items: stretch; }
+.verifica .coppia { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.verifica .voce { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; overflow-wrap: anywhere; }
+.verifica .etichetta-voce { font-size: 12px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .03em; margin-bottom: 2px; }
+.verifica .motivo { font-size: 13px; margin: 0; }
+details > summary { cursor: pointer; list-style: revert; }
+details > summary h2 { display: inline; }
+.avviso-doppio { font-weight: 600; }
+@media (max-width: 600px) { .verifica .coppia { grid-template-columns: 1fr; } }

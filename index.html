@@ -48,7 +48,8 @@
       <h1>Gestione costi</h1>
       <div class="filtri">
         <label>Anno <select id="filtro-anno"></select></label>
-        <label>Mese <select id="filtro-mese"></select></label>
+        <label title="Per un mese solo scegli lo stesso mese in Dal e Al">Dal <select id="filtro-da"></select></label>
+        <label>al <select id="filtro-a"></select></label>
         <label title="Per le fatture: imponibile oppure totale con IVA. I movimenti di conto sono sempre al totale.">
           <select id="filtro-iva">
             <option value="netto">Fatture senza IVA</option>
@@ -62,6 +63,7 @@
         <button role="tab" data-vista="riepilogo" aria-selected="true">Riepilogo</button>
         <button role="tab" data-vista="costi" aria-selected="false">Costi</button>
         <button role="tab" data-vista="daripartire" aria-selected="false">Da ripartire <span id="conta-da-ripartire" class="distintivo">0</span></button>
+        <button role="tab" data-vista="verifica" aria-selected="false">Da verificare <span id="conta-da-verificare" class="distintivo">0</span></button>
         <button role="tab" data-vista="regole" aria-selected="false">Regole</button>
       </nav>
       <div class="filtri">
@@ -97,6 +99,8 @@
           <option value="f">Solo fatture</option>
           <option value="s">Solo scadenze (documenti "altro")</option>
           <option value="m">Solo movimenti di conto</option>
+          <option value="auto">Solo autofatture</option>
+          <option value="parc">Solo parcelle</option>
         </select>
         <select id="filtro-centro">
           <option value="">Tutte le ripartizioni</option>
@@ -104,6 +108,8 @@
           <option value="0">Con quota Hotel</option>
           <option value="1">Con quota Ristorante</option>
           <option value="escl">Esclusi dal calcolo</option>
+          <option value="dopp">Esclusi come doppioni</option>
+          <option value="verif">Possibili doppioni da verificare</option>
         </select>
       </div>
       <div class="scheda tabella-wrap" id="tabella-costi"></div>
@@ -122,6 +128,23 @@
         <span class="secondario" style="font-size:13px">Considera tutti i periodi, non solo quello scelto in alto.</span>
       </div>
       <div class="scheda" id="elenco-da-ripartire"></div>
+    </section>
+
+    <section class="vista nascosto" id="vista-verifica">
+      <div class="avviso">Costi che potrebbero essere contati due volte: autofatture con la fattura originale già
+        caricata o caricate due volte, e uscite di conto non collegate su Sibill che sembrano il pagamento di una
+        parcella o di un'autofattura. I casi sicuri sono esclusi in automatico; quelli dubbi restano contati finché
+        non decidi. Considera tutti i periodi.</div>
+      <h2>Da decidere</h2>
+      <div class="scheda" id="verifica-dubbi"></div>
+      <details>
+        <summary><h2 id="titolo-esclusi">Esclusi come doppioni</h2></summary>
+        <div class="scheda" id="verifica-esclusi"></div>
+      </details>
+      <details>
+        <summary><h2 id="titolo-contati">Contati dopo la verifica</h2></summary>
+        <div class="scheda" id="verifica-contati"></div>
+      </details>
     </section>
 
     <section class="vista nascosto" id="vista-regole">

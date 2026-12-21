@@ -1,6 +1,6 @@
 // Tiene in memoria i file della pagina, così si apre subito ed è installabile.
 // I dati arrivano sempre da GitHub (cifrati) e non vengono messi in cache qui.
-const CACHE = "gestione-costi-v4";
+const CACHE = "gestione-costi-v5";
 const FILE = ["./", "index.html", "style.css", "app.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", (e) => {
